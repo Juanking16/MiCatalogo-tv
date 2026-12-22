@@ -22,6 +22,12 @@ import androidx.media3.ui.PlayerView
 import com.juanking16.micatalogotv.aiostreams.AioStreamsClient
 import com.juanking16.micatalogotv.aiostreams.AioStreamsConnection
 import com.juanking16.micatalogotv.aiostreams.AioStreamsConnectionStore
+import com.juanking16.micatalogotv.aiostreams.AioStreamsMetadataResolver
+import com.juanking16.micatalogotv.aiostreams.AioStreamsStreamSelector
+import com.juanking16.micatalogotv.aiostreams.AioStreamsMedia3Adapter
+import com.juanking16.micatalogotv.aiostreams.RankedAioStream
+import com.juanking16.micatalogotv.aiostreams.StreamPlaybackRoute
+import androidx.media3.common.util.UnstableApi
 
 class MainActivity : Activity() {
     private var player: ExoPlayer? = null
@@ -43,13 +49,15 @@ class MainActivity : Activity() {
         aioStreamsButton = findViewById(R.id.aiostreams_button)
 
         playButton.setOnClickListener {
-            val rawUrl = urlInput.text?.toString()?.trim().orEmpty()
-            if (rawUrl.isBlank()) {
-                showStatus("Escribe una URL directa de vídeo.")
-            } else {
-                runCatching { Uri.parse(rawUrl) }
+            val query = urlInput.text?.toString()?.trim().orEmpty()
+            if (query.isBlank()) {
+                showStatus("Escribe un título, un IMDb ID o una URL directa.")
+            } else if (query.startsWith("https://", true) || query.startsWith("http://", true)) {
+                runCatching { Uri.parse(query) }
                     .onSuccess { play(it) }
                     .onFailure { showStatus("No se pudo leer la URL: ${it.message.orEmpty()}") }
+            } else {
+                searchAndPlay(query)
             }
         }
         aioStreamsButton.setOnClickListener { showAioStreamsSettings() }
@@ -196,6 +204,129 @@ class MainActivity : Activity() {
             }
         }
         dialog.show()
+    }
+
+
+    private fun searchAndPlay(query: String) {
+        val connection = runCatching { AioStreamsConnectionStore(this).load("default") }
+            .getOrNull()
+        if (connection == null) {
+            showStatus("Primero configura y guarda AIOStreams en el botón AIOSTREAMS (perfil: default).")
+            return
+        }
+
+        showStatus("Buscando la película y consultando AIOStreams…")
+        playButton.isEnabled = false
+        Thread {
+            val outcome = runCatching {
+                val imdbId = if (query.matches(Regex("(?i)^tt[0-9]{7,10}$"))) {
+                    query
+                } else {
+                    AioStreamsMetadataResolver().findMovieImdbId(query)
+                }
+                val response = AioStreamsClient(connection).search(
+                    type = "movie",
+                    id = imdbId,
+                    format = true
+                )
+                Pair(imdbId, AioStreamsStreamSelector().rank(response.results))
+            }
+            mainHandler.post {
+                playButton.isEnabled = true
+                outcome.onSuccess { (imdbId, ranked) ->
+                    if (ranked.isEmpty()) {
+                        showStatus("AIOStreams no encontró streams para $imdbId. Revisa los complementos y sus filtros.")
+                    } else {
+                        showStreamChoices(query, imdbId, ranked)
+                    }
+                }.onFailure { error ->
+                    showStatus("No se pudo buscar: ${error.message ?: "error desconocido"}")
+                }
+            }
+        }.start()
+    }
+
+    private fun showStreamChoices(
+        title: String,
+        imdbId: String,
+        ranked: List<RankedAioStream>
+    ) {
+        val labels = ranked.mapIndexed { index, item ->
+            val route = when (item.route) {
+                StreamPlaybackRoute.MEDIA3_DIRECT -> "DIRECTO · Media3"
+                StreamPlaybackRoute.EXTERNAL_HANDLER -> "EXTERNO · requiere adaptador"
+                StreamPlaybackRoute.TORRENT_PENDING -> "TORRENT · pendiente"
+                StreamPlaybackRoute.YOUTUBE_PENDING -> "YOUTUBE · pendiente"
+                StreamPlaybackRoute.USENET_PENDING -> "USENET · pendiente"
+                StreamPlaybackRoute.UNSUPPORTED -> "NO COMPATIBLE"
+            }
+            val streamName = item.stream.name
+                ?: item.stream.filename
+                ?: item.stream.description
+                ?: item.stream.type
+            "${index + 1}. [$route] $streamName"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Streams: $title")
+            .setItems(labels) { _, which ->
+                val selected = ranked[which]
+                when (selected.route) {
+                    StreamPlaybackRoute.MEDIA3_DIRECT -> playAioStream(selected)
+                    StreamPlaybackRoute.EXTERNAL_HANDLER -> showStatus(
+                        "Este proveedor entrega un enlace externo. Todavía no hay un adaptador para abrirlo dentro de MiCatalogo."
+                    )
+                    StreamPlaybackRoute.TORRENT_PENDING -> showStatus(
+                        "Este resultado es torrent. Requiere un adaptador o servicio compatible; no se enviará a Media3."
+                    )
+                    StreamPlaybackRoute.YOUTUBE_PENDING -> showStatus(
+                        "Este resultado requiere el adaptador de YouTube, aún no integrado."
+                    )
+                    StreamPlaybackRoute.USENET_PENDING -> showStatus(
+                        "Este resultado requiere un adaptador Usenet, aún no integrado."
+                    )
+                    StreamPlaybackRoute.UNSUPPORTED -> showStatus(
+                        "El resultado no tiene una ruta de reproducción compatible."
+                    )
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun playAioStream(candidate: RankedAioStream) {
+        runCatching {
+            releasePlayer()
+            val exoPlayer = AioStreamsMedia3Adapter.createPlayer(this, candidate)
+            player = exoPlayer
+            playerView.player = exoPlayer
+            exoPlayer.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> showStatus("Cargando stream de AIOStreams…")
+                        Player.STATE_READY -> {
+                            statusText.visibility = View.GONE
+                            playerView.keepScreenOn = true
+                        }
+                        Player.STATE_ENDED -> showStatus("La reproducción terminó.")
+                        Player.STATE_IDLE -> Unit
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    showStatus(
+                        "Media3 no pudo reproducir este stream.\\n" +
+                            "Código: ${error.errorCodeName}\\n" +
+                            (error.cause?.message ?: error.message ?: "Error sin detalle")
+                    )
+                }
+            })
+            AioStreamsMedia3Adapter.prepareAndPlay(exoPlayer, candidate)
+            showStatus("Abriendo: ${candidate.stream.name ?: candidate.stream.filename ?: "stream"}")
+        }.onFailure { error ->
+            showStatus("No se pudo abrir el stream: ${error.message ?: "error desconocido"}")
+        }
     }
 
     private fun play(uri: Uri) {
