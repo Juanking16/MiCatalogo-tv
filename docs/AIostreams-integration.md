@@ -16,7 +16,7 @@ AIOStreams se integra inicialmente como proveedor externo de búsqueda de transm
 
 ## API implementada
 
-El cliente inicial usa HTTP Basic:
+El cliente inicial exige HTTPS y usa HTTP Basic:
 `Authorization: Basic base64(uuid:password)`
 
 Consulta:
@@ -31,7 +31,8 @@ El modelo tipado expone los campos de presentación (`name` y `description`, cua
 ## Reglas de seguridad
 
 - No incluir UUID ni contraseña en logs, URLs o mensajes de error.
-- No guardar credenciales en texto plano. Antes de persistir conexiones, implementar almacenamiento cifrado respaldado por Android Keystore.
+- Las conexiones se guardan por identificador de perfil mediante AES-GCM; la clave AES se genera y conserva en Android Keystore.
+- No registrar UUID, contraseña, cabeceras Authorization ni el contenido descifrado.
 - No compartir credenciales entre perfiles.
 - La contraseña cifrada que entrega AIOStreams es específica de la instancia que la generó.
 - Las peticiones de red deben ejecutarse fuera del hilo principal.
@@ -39,8 +40,8 @@ El modelo tipado expone los campos de presentación (`name` y `description`, cua
 
 ## Pendiente antes de conectar la interfaz
 
-1. Almacenamiento seguro de conexiones por perfil.
-2. Pruebas unitarias del parser con respuestas reales anonimizadas.
+1. Conectar el almacenamiento cifrado a la pantalla de configuración de perfiles.
+2. Pruebas del almacenamiento en dispositivo y del parser con respuestas reales anonimizadas.
 3. Selector de resultados y clasificación por tipo.
 4. Adaptador Media3 que aplique `requestHeaders` cuando corresponda.
 5. Evaluación separada de torrents, enlaces externos y libmpv.
