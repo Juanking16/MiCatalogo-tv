@@ -25,8 +25,7 @@ object AioStreamsMedia3Adapter {
             "Este resultado no está clasificado como reproducción directa de Media3."
         }
 
-        val streamUrl = candidate.stream.url
-            ?: throw IllegalArgumentException("El resultado no contiene una URL directa.")
+        requireHttpUrl(candidate.stream.url)
 
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(false)
@@ -47,8 +46,7 @@ object AioStreamsMedia3Adapter {
         require(candidate.route == StreamPlaybackRoute.MEDIA3_DIRECT) {
             "Este resultado no está clasificado como reproducción directa de Media3."
         }
-        val streamUrl = candidate.stream.url
-            ?: throw IllegalArgumentException("El resultado no contiene una URL directa.")
+        val streamUrl = requireHttpUrl(candidate.stream.url)
 
         val metadata = MediaMetadata.Builder()
             .setTitle(candidate.stream.name ?: candidate.stream.filename ?: "MiCatalogo")
@@ -58,6 +56,15 @@ object AioStreamsMedia3Adapter {
             .setUri(streamUrl)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun requireHttpUrl(url: String?): String {
+        require(!url.isNullOrBlank() &&
+            (url.startsWith("https://", ignoreCase = true) ||
+                url.startsWith("http://", ignoreCase = true))) {
+            "El resultado no contiene una URL HTTP/HTTPS directa válida."
+        }
+        return url
     }
 
     fun prepareAndPlay(player: ExoPlayer, candidate: RankedAioStream) {
