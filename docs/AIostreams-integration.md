@@ -10,7 +10,7 @@ AIOStreams se integra inicialmente como proveedor externo de búsqueda de transm
 - **Catálogo/metadatos:** permanecen en su módulo independiente.
 - **AIOStreams:** conexión por perfil a una instancia y consulta de `GET /api/v1/search`.
 - **Selector de transmisiones:** interpreta los resultados y decide qué adaptador puede intentar reproducirlos.
-- **Media3:** motor principal para URLs directas compatibles.
+- **Media3:** motor principal para URLs directas HTTP compatibles; el adaptador aplica `requestHeaders` y se añadió soporte HLS.
 - **libmpv:** alternativa que se evaluará por separado.
 - **FacilitoPlay:** integración independiente mediante WebView e iframe. No entrega necesariamente URLs directas.
 
@@ -42,8 +42,8 @@ El modelo tipado expone los campos de presentación (`name` y `description`, cua
 
 1. Conectar el almacenamiento cifrado a la pantalla de configuración de perfiles.
 2. Pruebas del almacenamiento en dispositivo y del parser con respuestas reales anonimizadas.
-3. Selector de resultados y clasificación por tipo.
-4. Adaptador Media3 que aplique `requestHeaders` cuando corresponda.
+3. Conectar el selector y el adaptador Media3 a la interfaz de reproducción.
+4. Verificar encabezados, HLS y compatibilidad real de cada fuente en el Fly G-110.
 5. Evaluación separada de torrents, enlaces externos y libmpv.
 6. Pruebas reales en Fly G-110.
 
