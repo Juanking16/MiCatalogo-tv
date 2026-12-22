@@ -78,7 +78,11 @@ class LibtorrentDownloadEngine(
                         AlertType.DHT_GET_PEERS_REPLY.swig(),
                         AlertType.UDP_ERROR.swig(),
                         AlertType.LISTEN_FAILED.swig(),
-                        AlertType.METADATA_FAILED.swig()
+                        AlertType.LISTEN_SUCCEEDED.swig(),
+                        AlertType.METADATA_RECEIVED.swig(),
+                        AlertType.METADATA_FAILED.swig(),
+                        AlertType.PEER_ERROR.swig(),
+                        AlertType.ALERTS_DROPPED.swig()
                     )
 
                     override fun alert(alert: Alert<*>) {
@@ -100,9 +104,16 @@ class LibtorrentDownloadEngine(
                     diagnosticListener = null
                 } ?: throw IllegalStateException(buildString {
                     append("No se pudo obtener metadata tras ${metadataTimeoutSeconds}s.")
-                    val events = diagnosticEvents.toList().distinct().takeLast(8)
+                    append(" Estado de sesión: ")
+                    append("DHT=").append(manager.isDhtRunning())
+                    append(", escucha=").append(manager.listenInterfaces())
+                    append(", puerto=").append(manager.listenPort())
+                    append(", endpoints=").append(manager.listenEndpoints())
+                    append(", alertasActivas=").append(manager.isAlertsLoopAlive())
+                    append(".")
+                    val events = diagnosticEvents.toList().distinct().takeLast(12)
                     if (events.isEmpty()) {
-                        append(" No se recibieron alertas de trackers, DHT ni conexiones de pares.")
+                        append(" No se recibieron alertas P2P.")
                     } else {
                         append("\\nDiagnóstico P2P:\\n")
                         append(events.joinToString("\\n"))
@@ -277,6 +288,9 @@ class LibtorrentDownloadEngine(
             activeSeeds(0)
             alertQueueSize(1_000)
             setMaxMetadataSize(2 * 1024 * 1024)
+            // Android TV boxes may expose broken/unsupported IPv6 route enumeration.
+            // Bind an explicit IPv4 listener and leave the OS free to choose the port.
+            listenInterfaces("0.0.0.0:0")
             uploadRateLimit(128 * 1024)
         }
 
