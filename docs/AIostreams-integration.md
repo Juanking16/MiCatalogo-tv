@@ -26,7 +26,7 @@ Admite `requiredFields` repetidos. Por defecto no se exige ningún campo, para n
 
 ## Modelo de transmisión
 
-El modelo tipado expone los campos necesarios para la primera clasificación: `url`, `externalUrl`, `infoHash`, `fileIdx`, `sources`, `seeders`, `filename`, `size`, `type`, `requestHeaders`, `responseHeaders`, `service`, `cached`, `bitrate` y `duration`. También conserva el objeto JSON original para no perder campos que todavía no se consumen.
+El modelo tipado expone los campos de presentación (`name` y `description`, cuando se solicita `format=true`) y los necesarios para la primera clasificación: `url`, `externalUrl`, `infoHash`, `fileIdx`, `sources`, `seeders`, `filename`, `size`, `type`, `requestHeaders`, `responseHeaders`, `service`, `cached`, `bitrate` y `duration`. También conserva el objeto JSON original para no perder campos que todavía no se consumen.
 
 ## Reglas de seguridad
 
