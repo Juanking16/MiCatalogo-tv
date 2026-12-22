@@ -23,8 +23,8 @@ data class RankedAioStream(
  *
  * It never treats an arbitrary URL as playable. Direct Media3 candidates must
  * be identified as HTTP/debrid/live streams and must not be marked notWebReady.
- * Torrent, YouTube, Usenet and external results remain explicit pending routes
- * until their own playback adapters are implemented.
+ * Torrent, YouTube, Usenet and external results remain separate routes; torrent
+ * playback is handled by the local engine after explicit user selection.
  */
 class AioStreamsStreamSelector {
 
@@ -44,7 +44,7 @@ class AioStreamsStreamSelector {
             StreamPlaybackRoute.EXTERNAL_HANDLER ->
                 "El proveedor entrega un enlace externo; requiere un adaptador específico."
             StreamPlaybackRoute.TORRENT_PENDING ->
-                "Resultado torrent; necesita un servicio o adaptador torrent compatible."
+                "Resultado torrent; se procesa mediante el motor P2P local cuando el usuario lo selecciona."
             StreamPlaybackRoute.YOUTUBE_PENDING ->
                 "Resultado YouTube; necesita un adaptador específico."
             StreamPlaybackRoute.USENET_PENDING ->
