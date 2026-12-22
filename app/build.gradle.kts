@@ -7,7 +7,8 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.juanking16.micatalogotv"
-        minSdk = 23
+        // jlibtorrent Android requires API 26 or newer.
+        minSdk = 26
         targetSdk = 28
         versionCode = 1
         versionName = "0.1.0-lab"
@@ -24,6 +25,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("com.frostwire:jlibtorrent-android:2.1.3.5@aar")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
