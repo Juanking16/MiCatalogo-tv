@@ -30,7 +30,7 @@
             android:layout_weight="1"
             android:singleLine="true"
             android:inputType="textUri"
-            android:hint="Pega aquí la URL directa del vídeo"
+            android:hint="URL directa del vídeo"
             android:textColor="#FFFFFF"
             android:textColorHint="#BBBBBB"
             android:paddingStart="12dp"
@@ -44,6 +44,14 @@
             android:layout_height="48dp"
             android:layout_marginStart="8dp"
             android:text="REPRODUCIR"
+            android:focusable="true" />
+
+        <Button
+            android:id="@+id/aiostreams_button"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:text="AIOSTREAMS"
             android:focusable="true" />
     </LinearLayout>
 
