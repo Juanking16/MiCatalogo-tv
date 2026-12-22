@@ -5,11 +5,15 @@ import com.frostwire.jlibtorrent.SessionManager
 import com.frostwire.jlibtorrent.SessionParams
 import com.frostwire.jlibtorrent.TorrentInfo
 import com.frostwire.jlibtorrent.TorrentHandle
+import com.frostwire.jlibtorrent.Alert
+import com.frostwire.jlibtorrent.AlertListener
+import com.frostwire.jlibtorrent.alerts.AlertType
 import com.frostwire.jlibtorrent.swig.torrent_flags_t
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Owns one bounded libtorrent session for an explicitly selected torrent.
@@ -55,16 +59,55 @@ class LibtorrentDownloadEngine(
         callback: (Result) -> Unit
     ) {
         executor.execute {
+            val diagnosticEvents = ConcurrentLinkedQueue<String>()
+            var diagnosticManager: SessionManager? = null
+            var diagnosticListener: AlertListener? = null
             try {
                 ensureOpen()
                 val manager = ensureSession()
-                val metadata = manager.fetchMagnet(
-                    candidate.magnetUri,
-                    metadataTimeoutSeconds,
-                    metadataDirectory()
-                ) ?: throw IllegalStateException(
-                    "No se pudo obtener metadata del torrent. Puede que no haya pares disponibles."
-                )
+                diagnosticManager = manager
+                val listener = object : AlertListener {
+                    override fun types(): IntArray = intArrayOf(
+                        AlertType.TRACKER_ANNOUNCE.swig(),
+                        AlertType.TRACKER_REPLY.swig(),
+                        AlertType.TRACKER_ERROR.swig(),
+                        AlertType.PEER_CONNECT.swig(),
+                        AlertType.PEER_DISCONNECTED.swig(),
+                        AlertType.DHT_BOOTSTRAP.swig(),
+                        AlertType.DHT_ERROR.swig(),
+                        AlertType.DHT_GET_PEERS_REPLY.swig(),
+                        AlertType.UDP_ERROR.swig(),
+                        AlertType.LISTEN_FAILED.swig(),
+                        AlertType.METADATA_FAILED.swig()
+                    )
+
+                    override fun alert(alert: Alert<*>) {
+                        // Keep the callback cheap; details are formatted on the worker thread.
+                        diagnosticEvents.add("${alert.type()}: ${alert.message()}")
+                    }
+                }
+                diagnosticListener = listener
+                manager.addListener(listener)
+
+                val metadata = try {
+                    manager.fetchMagnet(
+                        candidate.magnetUri,
+                        metadataTimeoutSeconds,
+                        metadataDirectory()
+                    )
+                } finally {
+                    diagnosticListener?.let { manager.removeListener(it) }
+                    diagnosticListener = null
+                } ?: throw IllegalStateException(buildString {
+                    append("No se pudo obtener metadata tras ${metadataTimeoutSeconds}s.")
+                    val events = diagnosticEvents.toList().distinct().takeLast(8)
+                    if (events.isEmpty()) {
+                        append(" No se recibieron alertas de trackers, DHT ni conexiones de pares.")
+                    } else {
+                        append("\\nDiagnóstico P2P:\\n")
+                        append(events.joinToString("\\n"))
+                    }
+                })
 
                 val info = TorrentInfo(metadata)
                 val storage = info.files()
@@ -85,6 +128,12 @@ class LibtorrentDownloadEngine(
                 callback(Result.MetadataReady(files))
             } catch (error: Throwable) {
                 callback(Result.Failed(error.message ?: "No se pudo leer la metadata del torrent.", error))
+            } finally {
+                val listener = diagnosticListener
+                val manager = diagnosticManager
+                if (listener != null && manager != null) {
+                    runCatching { manager.removeListener(listener) }
+                }
             }
         }
     }
