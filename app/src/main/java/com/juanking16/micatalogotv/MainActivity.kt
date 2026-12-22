@@ -280,7 +280,9 @@ class MainActivity : Activity() {
                 ?: item.stream.filename
                 ?: item.stream.description
                 ?: item.stream.type
-            "${index + 1}. [$route] $streamName"
+            val addon = item.stream.addon?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            val seeders = item.stream.seeders?.let { " · $it seeders" }.orEmpty()
+            "${index + 1}. [$route]$addon$seeders $streamName"
         }.toTypedArray()
 
         AlertDialog.Builder(this)
