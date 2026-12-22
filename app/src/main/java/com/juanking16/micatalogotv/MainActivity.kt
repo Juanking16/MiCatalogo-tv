@@ -26,11 +26,19 @@ import com.juanking16.micatalogotv.aiostreams.AioStreamsMetadataResolver
 import com.juanking16.micatalogotv.aiostreams.AioStreamsStreamSelector
 import com.juanking16.micatalogotv.aiostreams.AioStreamsMedia3Adapter
 import com.juanking16.micatalogotv.aiostreams.RankedAioStream
+import com.juanking16.micatalogotv.aiostreams.TorrentCandidateFactory
+import com.juanking16.micatalogotv.aiostreams.TorrentCandidateResult
+import com.juanking16.micatalogotv.aiostreams.LibtorrentDownloadEngine
+import com.juanking16.micatalogotv.aiostreams.LocalTorrentHttpServer
+import com.juanking16.micatalogotv.aiostreams.TorrentMedia3Adapter
+import java.io.File
 import com.juanking16.micatalogotv.aiostreams.StreamPlaybackRoute
 import androidx.media3.common.util.UnstableApi
 
 class MainActivity : Activity() {
     private var player: ExoPlayer? = null
+    private var torrentEngine: LibtorrentDownloadEngine? = null
+    private var torrentHttpServer: LocalTorrentHttpServer? = null
     private lateinit var playerView: PlayerView
     private lateinit var statusText: TextView
     private lateinit var urlInput: EditText
@@ -284,9 +292,7 @@ class MainActivity : Activity() {
                     StreamPlaybackRoute.EXTERNAL_HANDLER -> showStatus(
                         "Este proveedor entrega un enlace externo. Todavía no hay un adaptador para abrirlo dentro de MiCatalogo."
                     )
-                    StreamPlaybackRoute.TORRENT_PENDING -> showStatus(
-                        "Este resultado es torrent. Requiere un adaptador o servicio compatible; no se enviará a Media3."
-                    )
+                    StreamPlaybackRoute.TORRENT_PENDING -> startTorrentPlayback(selected)
                     StreamPlaybackRoute.YOUTUBE_PENDING -> showStatus(
                         "Este resultado requiere el adaptador de YouTube, aún no integrado."
                     )
@@ -300,6 +306,134 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    private fun startTorrentPlayback(candidate: RankedAioStream) {
+        releasePlayer()
+        val parsed = TorrentCandidateFactory.fromStream(candidate.stream)
+        val torrentCandidate = when (parsed) {
+            is TorrentCandidateResult.Ready -> parsed.candidate
+            is TorrentCandidateResult.Rejected -> {
+                showStatus("Torrent no válido: ${parsed.reason}")
+                return
+            }
+        }
+
+        showStatus("Consultando metadatos del torrent…")
+        val engine = LibtorrentDownloadEngine(File(cacheDir, "torrent-engine"))
+        torrentEngine = engine
+        engine.inspect(torrentCandidate) { result ->
+            mainHandler.post {
+                when (result) {
+                    is LibtorrentDownloadEngine.Result.MetadataReady -> {
+                        val videoFiles = result.files.filter { file ->
+                            val extension = file.path.substringAfterLast('.', "").lowercase()
+                            extension in setOf("mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "m2ts")
+                        }
+                        if (videoFiles.isEmpty()) {
+                            showStatus("El torrent no contiene un archivo de vídeo compatible.")
+                            return@post
+                        }
+                        val labels = videoFiles.map { file ->
+                            val sizeMb = file.sizeBytes / (1024.0 * 1024.0)
+                            "${file.path} · %.1f MB".format(java.util.Locale.ROOT, sizeMb)
+                        }.toTypedArray()
+                        AlertDialog.Builder(this)
+                            .setTitle("Selecciona el archivo de vídeo")
+                            .setItems(labels) { _, index ->
+                                startSelectedTorrentFile(engine, torrentCandidate, videoFiles[index])
+                            }
+                            .setNegativeButton("Cancelar") { _, _ -> releasePlayer() }
+                            .show()
+                    }
+                    is LibtorrentDownloadEngine.Result.DownloadStarted ->
+                        showStatus("Preparando el flujo local…")
+                    is LibtorrentDownloadEngine.Result.Failed ->
+                        showStatus("No se pudo preparar el torrent: ${result.message}")
+                }
+            }
+        }
+    }
+
+    private fun startSelectedTorrentFile(
+        engine: LibtorrentDownloadEngine,
+        candidate: com.juanking16.micatalogotv.aiostreams.TorrentPlaybackCandidate,
+        file: LibtorrentDownloadEngine.TorrentFile
+    ) {
+        showStatus("Iniciando descarga selectiva y preparando reproducción…")
+        engine.startSelectedFile(candidate, file.index) { result ->
+            when (result) {
+                is LibtorrentDownloadEngine.Result.DownloadStarted -> {
+                    val prepared = runCatching {
+                        val deadline = System.currentTimeMillis() + 15_000
+                        while (!result.localFile.isFile && System.currentTimeMillis() < deadline) {
+                            Thread.sleep(100)
+                        }
+                        check(result.localFile.isFile) { "libtorrent no creó el archivo seleccionado." }
+                        val server = LocalTorrentHttpServer(
+                            file = result.localFile,
+                            contentLength = file.sizeBytes,
+                            readinessGate = engine.createReadinessGate(file.index)
+                        )
+                        server to server.start()
+                    }
+                    mainHandler.post {
+                        prepared.onSuccess { (server, endpoint) ->
+                            torrentHttpServer?.close()
+                            torrentHttpServer = server
+                            playTorrentEndpoint(endpoint, file.path)
+                        }.onFailure { error ->
+                            showStatus("No se pudo abrir el flujo local: ${error.message ?: "error desconocido"}")
+                        }
+                    }
+                }
+                is LibtorrentDownloadEngine.Result.MetadataReady -> Unit
+                is LibtorrentDownloadEngine.Result.Failed ->
+                    mainHandler.post { showStatus("No se pudo iniciar el torrent: ${result.message}") }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun playTorrentEndpoint(
+        endpoint: LocalTorrentHttpServer.Started,
+        title: String
+    ) {
+        runCatching {
+            releasePlayerOnly()
+            val exoPlayer = TorrentMedia3Adapter.createPlayer(this)
+            player = exoPlayer
+            playerView.player = exoPlayer
+            exoPlayer.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> showStatus("Esperando piezas del torrent…")
+                        Player.STATE_READY -> {
+                            statusText.visibility = View.GONE
+                            playerView.keepScreenOn = true
+                        }
+                        Player.STATE_ENDED -> showStatus("La reproducción terminó.")
+                        Player.STATE_IDLE -> Unit
+                    }
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    showStatus(
+                        "Error reproduciendo torrent. ${error.errorCodeName}\n" +
+                            (error.cause?.message ?: error.message ?: "Error sin detalle")
+                    )
+                }
+            })
+            TorrentMedia3Adapter.prepareAndPlay(exoPlayer, endpoint, title)
+            showStatus("Abriendo torrent: $title")
+        }.onFailure { error ->
+            showStatus("No se pudo iniciar Media3: ${error.message ?: "error desconocido"}")
+        }
+    }
+
+    private fun releasePlayerOnly() {
+        playerView.player = null
+        player?.release()
+        player = null
     }
 
     @OptIn(UnstableApi::class)
@@ -382,9 +516,11 @@ class MainActivity : Activity() {
     }
 
     private fun releasePlayer() {
-        playerView.player = null
-        player?.release()
-        player = null
+        releasePlayerOnly()
+        torrentHttpServer?.close()
+        torrentHttpServer = null
+        torrentEngine?.close()
+        torrentEngine = null
     }
 
     override fun onStop() {
