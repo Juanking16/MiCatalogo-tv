@@ -195,7 +195,16 @@ class MainActivity : Activity() {
                     mainHandler.post {
                         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
                         outcome.onSuccess { result ->
-                            status.text = "Conexión correcta. Resultados: ${result.results.size}. Filtrados: ${result.filtered}.\nPulsa Guardar para conservar esta conexión."
+                            val diagnostics = buildList {
+                                result.errors.forEach { add("ERROR ${it.title}: ${it.description}") }
+                                result.statistics.forEach { add("${it.title}: ${it.description}") }
+                            }.take(8)
+                            val detail = if (diagnostics.isEmpty()) {
+                                "La API no reportó errores por fuente."
+                            } else {
+                                diagnostics.joinToString("\\n")
+                            }
+                            status.text = "Conexión correcta. Resultados: ${result.results.size}. Filtrados: ${result.filtered}.\\n$detail\\nPulsa Guardar para conservar esta conexión."
                         }.onFailure { error ->
                             status.text = "No se pudo conectar: ${error.message ?: "error desconocido"}"
                         }
