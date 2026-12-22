@@ -39,7 +39,7 @@ class AioStreamsClient(
             append("&id=").append(encode(id))
             append("&format=").append(format)
             requiredFields.forEach { field ->
-                append("&requiredFields=").append(encode(field))
+                append("&requiredFields%5B%5D=").append(encode(field))
             }
         }
 
