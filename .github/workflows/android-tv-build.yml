@@ -6,6 +6,10 @@ on:
       - integration/aiostreams-search
   workflow_dispatch:
 
+concurrency:
+  group: android-tv-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
