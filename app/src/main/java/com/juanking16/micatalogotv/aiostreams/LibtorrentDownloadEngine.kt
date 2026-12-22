@@ -21,6 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LibtorrentDownloadEngine(
     private val rootDirectory: File,
     private val metadataTimeoutSeconds: Int = 45,
+    private val maxSelectedFileBytes: Long = 4L * 1024 * 1024 * 1024,
+    private val reserveFreeBytes: Long = 512L * 1024 * 1024,
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 ) : AutoCloseable {
 
@@ -116,6 +118,13 @@ class LibtorrentDownloadEngine(
                 if (!downloadDirectory.exists() && !downloadDirectory.mkdirs()) {
                     throw IllegalStateException("No se pudo crear el directorio temporal de descarga.")
                 }
+                val selectedSize = files.fileSize(fileIndex)
+                require(selectedSize in 1..maxSelectedFileBytes) {
+                    "El archivo supera el límite local permitido de 4 GB."
+                }
+                require(downloadDirectory.usableSpace - reserveFreeBytes >= selectedSize) {
+                    "No hay espacio libre suficiente. Se reservan 512 MB para el sistema."
+                }
 
                 val manager = ensureSession()
                 manager.download(info, downloadDirectory, null, priorities, null, torrent_flags_t())
@@ -142,7 +151,7 @@ class LibtorrentDownloadEngine(
                 val selected = TorrentFile(
                     index = fileIndex,
                     path = files.filePath(fileIndex),
-                    sizeBytes = files.fileSize(fileIndex)
+                    sizeBytes = selectedSize
                 )
                 synchronized(lock) {
                     activeFile = expectedPath
