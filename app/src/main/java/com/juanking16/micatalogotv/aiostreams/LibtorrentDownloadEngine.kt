@@ -4,6 +4,7 @@ import com.frostwire.jlibtorrent.Priority
 import com.frostwire.jlibtorrent.SessionManager
 import com.frostwire.jlibtorrent.SessionParams
 import com.frostwire.jlibtorrent.TorrentInfo
+import com.frostwire.jlibtorrent.TorrentHandle
 import com.frostwire.jlibtorrent.swig.torrent_flags_t
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -40,6 +41,8 @@ class LibtorrentDownloadEngine(
     private var session: SessionManager? = null
     private var activeInfo: TorrentInfo? = null
     private var activeFile: File? = null
+    private var activeHandle: TorrentHandle? = null
+    private var activeFileIndex: Int? = null
 
     /**
      * Fetches only torrent metadata. Call from any thread; callback is invoked
@@ -117,6 +120,18 @@ class LibtorrentDownloadEngine(
                 val manager = ensureSession()
                 manager.download(info, downloadDirectory, null, priorities, null, torrent_flags_t())
 
+                // SessionManager adds torrents asynchronously. Wait off the UI thread
+                // until the handle is available before exposing the HTTP readiness gate.
+                val deadline = System.currentTimeMillis() + 20_000
+                var handle: TorrentHandle? = null
+                while (handle == null && System.currentTimeMillis() < deadline) {
+                    handle = manager.find(info)
+                    if (handle == null) Thread.sleep(150)
+                }
+                requireNotNull(handle) {
+                    "libtorrent no confirmó la sesión del torrent dentro del tiempo permitido."
+                }
+
                 val expectedPath = File(files.filePath(fileIndex, downloadDirectory.absolutePath))
                     .canonicalFile
                 val canonicalRoot = downloadDirectory.canonicalFile
@@ -129,7 +144,11 @@ class LibtorrentDownloadEngine(
                     path = files.filePath(fileIndex),
                     sizeBytes = files.fileSize(fileIndex)
                 )
-                synchronized(lock) { activeFile = expectedPath }
+                synchronized(lock) {
+                    activeFile = expectedPath
+                    activeHandle = handle
+                    activeFileIndex = fileIndex
+                }
                 callback(Result.DownloadStarted(selected, expectedPath))
             } catch (error: Throwable) {
                 callback(Result.Failed(error.message ?: "No se pudo iniciar la descarga seleccionada.", error))
@@ -138,6 +157,48 @@ class LibtorrentDownloadEngine(
     }
 
     fun currentFile(): File? = synchronized(lock) { activeFile }
+
+    /**
+     * Creates the byte-readiness gate for the currently selected file.
+     * A byte window is served only after every overlapping torrent piece has
+     * been verified by libtorrent. This prevents reading preallocated zeroes.
+     */
+    fun createReadinessGate(fileIndex: Int): LocalTorrentHttpServer.ReadinessGate {
+        val snapshot = synchronized(lock) {
+            Triple(activeInfo, activeHandle, activeFileIndex)
+        }
+        val info = snapshot.first ?: error("No hay metadata torrent activa.")
+        val handle = snapshot.second ?: error("No hay una sesión torrent activa.")
+        require(snapshot.third == fileIndex) { "El índice no coincide con el archivo seleccionado." }
+
+        val storage = info.files()
+        val fileOffset = storage.fileOffset(fileIndex)
+        val fileSize = storage.fileSize(fileIndex)
+        val pieceLength = storage.pieceLength()
+        require(pieceLength > 0 && fileSize > 0) { "La geometría de piezas del torrent no es válida." }
+
+        return LocalTorrentHttpServer.ReadinessGate { _, offset, length, timeoutMs ->
+            if (offset < 0 || length <= 0 || offset + length > fileSize) {
+                false
+            } else {
+                val firstPiece = ((fileOffset + offset) / pieceLength).toInt()
+                val lastPiece = ((fileOffset + offset + length - 1) / pieceLength).toInt()
+                val deadline = System.currentTimeMillis() + timeoutMs
+                var ready = false
+                while (!closed.get() && System.currentTimeMillis() < deadline) {
+                    ready = (firstPiece..lastPiece).all { piece -> handle.havePiece(piece) }
+                    if (ready) break
+                    try {
+                        Thread.sleep(100)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return@ReadinessGate false
+                    }
+                }
+                ready
+            }
+        }
+    }
 
     private fun ensureSession(): SessionManager = synchronized(lock) {
         session?.takeIf { it.isRunning() }?.let { return@synchronized it }
@@ -180,6 +241,8 @@ class LibtorrentDownloadEngine(
                 info = activeInfo
                 activeInfo = null
                 activeFile = null
+                activeHandle = null
+                activeFileIndex = null
             }
             try {
                 manager?.stop()
