@@ -37,6 +37,10 @@ object TorrentCandidateFactory {
         }
 
         val magnet = stream.url?.takeIf { it.startsWith("magnet:?", ignoreCase = true) }
+        val type = stream.type.trim().lowercase(Locale.ROOT)
+        if (magnet == null && type !in setOf("p2p", "torrent")) {
+            return TorrentCandidateResult.Rejected("El proveedor no identificó este resultado como torrent.")
+        }
         val magnetHash = magnet?.let(::extractInfoHash)
         val suppliedHash = stream.infoHash?.let(::normalizeInfoHash)
 
