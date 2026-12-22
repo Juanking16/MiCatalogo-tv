@@ -5,7 +5,7 @@ import com.frostwire.jlibtorrent.SessionManager
 import com.frostwire.jlibtorrent.SessionParams
 import com.frostwire.jlibtorrent.TorrentInfo
 import com.frostwire.jlibtorrent.TorrentHandle
-import com.frostwire.jlibtorrent.Alert
+import com.frostwire.jlibtorrent.alerts.Alert
 import com.frostwire.jlibtorrent.AlertListener
 import com.frostwire.jlibtorrent.alerts.AlertType
 import com.frostwire.jlibtorrent.swig.torrent_flags_t
