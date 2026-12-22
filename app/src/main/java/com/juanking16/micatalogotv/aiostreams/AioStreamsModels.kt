@@ -38,6 +38,8 @@ data class AioStreamsNotice(
 
 /** Typed fields used by MiCatalogo's selector; raw JSON preserves future fields. */
 data class AioStreamsStream(
+    val name: String?,
+    val description: String?,
     val url: String?,
     val externalUrl: String?,
     val infoHash: String?,
@@ -55,6 +57,7 @@ data class AioStreamsStream(
     val duration: Long?,
     val ytId: String?,
     val nzbUrl: String?,
+    val message: String?,
     val proxied: Boolean,
     val notWebReady: Boolean?,
     val requestHeaders: Map<String, String>,
