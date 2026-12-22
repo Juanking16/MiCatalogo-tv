@@ -30,7 +30,7 @@
             android:layout_weight="1"
             android:singleLine="true"
             android:inputType="textUri"
-            android:hint="URL directa del vídeo"
+            android:hint="Título, IMDb ID o URL directa"
             android:textColor="#FFFFFF"
             android:textColorHint="#BBBBBB"
             android:paddingStart="12dp"
