@@ -49,4 +49,4 @@ Añadir una ruta de reproducción P2P local para torrents que el usuario tenga d
 
 ## Estado
 
-Etapa 1: dependencia nativa y arquitectura documentada. La sesión libtorrent, el servidor HTTP Range y el adaptador Media3 todavía deben implementarse y validarse por separado.
+Etapa 2 (en desarrollo): dependencia nativa, validación de magnets/info-hash, consulta explícita de metadata y descarga selectiva de un único archivo con prioridades IGNORE para el resto. La interfaz todavía no invoca este motor. El servidor HTTP Range, la priorización por deadline de piezas y el adaptador Media3 todavía deben implementarse y validarse por separado. La compilación de esta etapa está en CI.
