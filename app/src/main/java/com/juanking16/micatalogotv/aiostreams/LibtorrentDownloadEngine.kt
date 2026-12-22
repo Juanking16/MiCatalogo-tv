@@ -1,0 +1,191 @@
+package com.juanking16.micatalogotv.aiostreams
+
+import com.frostwire.jlibtorrent.Priority
+import com.frostwire.jlibtorrent.SessionManager
+import com.frostwire.jlibtorrent.SessionParams
+import com.frostwire.jlibtorrent.TorrentInfo
+import com.frostwire.jlibtorrent.swig.torrent_flags_t
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Owns one bounded libtorrent session for an explicitly selected torrent.
+ *
+ * This stage fetches metadata and starts downloading only the user-selected
+ * file. It intentionally does not start from search results and does not yet
+ * expose the file to Media3; the loopback HTTP Range bridge is a separate stage.
+ */
+class LibtorrentDownloadEngine(
+    private val rootDirectory: File,
+    private val metadataTimeoutSeconds: Int = 45,
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+) : AutoCloseable {
+
+    data class TorrentFile(
+        val index: Int,
+        val path: String,
+        val sizeBytes: Long
+    )
+
+    sealed interface Result {
+        data class MetadataReady(val files: List<TorrentFile>) : Result
+        data class DownloadStarted(val file: TorrentFile, val localFile: File) : Result
+        data class Failed(val message: String, val cause: Throwable? = null) : Result
+    }
+
+    private val lock = Any()
+    private val closed = AtomicBoolean(false)
+    private var session: SessionManager? = null
+    private var activeInfo: TorrentInfo? = null
+    private var activeFile: File? = null
+
+    /**
+     * Fetches only torrent metadata. Call from any thread; callback is invoked
+     * on the engine's worker thread. No media files are downloaded here.
+     */
+    fun inspect(
+        candidate: TorrentPlaybackCandidate,
+        callback: (Result) -> Unit
+    ) {
+        executor.execute {
+            try {
+                ensureOpen()
+                val manager = ensureSession()
+                val metadata = manager.fetchMagnet(
+                    candidate.magnetUri,
+                    metadataTimeoutSeconds,
+                    metadataDirectory()
+                ) ?: throw IllegalStateException(
+                    "No se pudo obtener metadata del torrent. Puede que no haya pares disponibles."
+                )
+
+                val info = TorrentInfo(metadata)
+                val storage = info.files()
+                val files = (0 until storage.numFiles())
+                    .filterNot(storage::padFileAt)
+                    .map { index ->
+                        TorrentFile(
+                            index = index,
+                            path = storage.filePath(index),
+                            sizeBytes = storage.fileSize(index)
+                        )
+                    }
+
+                synchronized(lock) {
+                    activeInfo?.close()
+                    activeInfo = info
+                }
+                callback(Result.MetadataReady(files))
+            } catch (error: Throwable) {
+                callback(Result.Failed(error.message ?: "No se pudo leer la metadata del torrent.", error))
+            }
+        }
+    }
+
+    /**
+     * Starts downloading exactly one file after the user has selected it.
+     * Other files are assigned IGNORE priority.
+     */
+    fun startSelectedFile(
+        candidate: TorrentPlaybackCandidate,
+        fileIndex: Int,
+        callback: (Result) -> Unit
+    ) {
+        executor.execute {
+            try {
+                ensureOpen()
+                val info = synchronized(lock) { activeInfo }
+                    ?: throw IllegalStateException("Primero debes consultar la metadata del torrent.")
+                val files = info.files()
+                require(fileIndex in 0 until files.numFiles()) {
+                    "El archivo seleccionado ya no existe en la metadata."
+                }
+                require(!files.padFileAt(fileIndex)) {
+                    "No se puede seleccionar un archivo de relleno."
+                }
+
+                val priorities = Priority.array(Priority.IGNORE, files.numFiles())
+                priorities[fileIndex] = Priority.NORMAL
+
+                val downloadDirectory = downloadDirectory(candidate.infoHashHex)
+                if (!downloadDirectory.exists() && !downloadDirectory.mkdirs()) {
+                    throw IllegalStateException("No se pudo crear el directorio temporal de descarga.")
+                }
+
+                val manager = ensureSession()
+                manager.download(info, downloadDirectory, null, priorities, null, torrent_flags_t())
+
+                val expectedPath = File(files.filePath(fileIndex, downloadDirectory.absolutePath))
+                    .canonicalFile
+                val canonicalRoot = downloadDirectory.canonicalFile
+                require(expectedPath.path.startsWith(canonicalRoot.path + File.separator)) {
+                    "La ruta del archivo torrent sale del directorio de descarga permitido."
+                }
+
+                val selected = TorrentFile(
+                    index = fileIndex,
+                    path = files.filePath(fileIndex),
+                    sizeBytes = files.fileSize(fileIndex)
+                )
+                synchronized(lock) { activeFile = expectedPath }
+                callback(Result.DownloadStarted(selected, expectedPath))
+            } catch (error: Throwable) {
+                callback(Result.Failed(error.message ?: "No se pudo iniciar la descarga seleccionada.", error))
+            }
+        }
+    }
+
+    fun currentFile(): File? = synchronized(lock) { activeFile }
+
+    private fun ensureSession(): SessionManager = synchronized(lock) {
+        session?.takeIf { it.isRunning() }?.let { return@synchronized it }
+
+        val params = SessionParams()
+        params.getSettings().apply {
+            connectionsLimit(12)
+            maxPeerlistSize(48)
+            activeDownloads(1)
+            activeSeeds(0)
+            alertQueueSize(1_000)
+            setMaxMetadataSize(2 * 1024 * 1024)
+            uploadRateLimit(128 * 1024)
+        }
+
+        SessionManager().also {
+            it.start(params)
+            session = it
+        }
+    }
+
+    private fun metadataDirectory(): File =
+        File(rootDirectory, "metadata").apply { mkdirs() }
+
+    private fun downloadDirectory(infoHash: String): File =
+        File(File(rootDirectory, "downloads"), infoHash).apply { mkdirs() }
+
+    private fun ensureOpen() {
+        check(!closed.get()) { "El motor torrent ya fue cerrado." }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        executor.execute {
+            val manager: SessionManager?
+            val info: TorrentInfo?
+            synchronized(lock) {
+                manager = session
+                session = null
+                info = activeInfo
+                activeInfo = null
+                activeFile = null
+            }
+            try {
+                manager?.stop()
+            } finally {
+                info?.close()
+            }
+        }
+    }
+}
