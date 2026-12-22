@@ -26,7 +26,7 @@ class LocalTorrentHttpServer(
     private val contentLength: Long,
     private val readinessGate: ReadinessGate,
     private val pieceWaitTimeoutMs: Long = 20_000,
-    private val ioExecutor: ExecutorService = Executors.newCachedThreadPool()
+    private val ioExecutor: ExecutorService = Executors.newFixedThreadPool(2)
 ) : AutoCloseable {
 
     fun interface ReadinessGate {
@@ -169,9 +169,10 @@ class LocalTorrentHttpServer(
             end = total - 1
         } else {
             start = left.toLongOrNull() ?: throw IllegalArgumentException("Invalid range start")
-            end = if (right.isEmpty()) total - 1 else
+            val requestedEnd = if (right.isEmpty()) total - 1 else
                 (right.toLongOrNull() ?: throw IllegalArgumentException("Invalid range end"))
-            require(start in 0 until total && end >= start)
+            require(start in 0 until total && requestedEnd >= start)
+            end = minOf(requestedEnd, total - 1)
         }
         require(end < total)
         return ByteRange(start, end, end - start + 1, true)
