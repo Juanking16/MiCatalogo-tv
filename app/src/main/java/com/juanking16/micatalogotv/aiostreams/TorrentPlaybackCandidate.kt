@@ -1,6 +1,7 @@
 package com.juanking16.micatalogotv.aiostreams
 
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
@@ -58,7 +59,29 @@ object TorrentCandidateFactory {
             return TorrentCandidateResult.Rejected("El índice de archivo no es válido.")
         }
 
-        val safeMagnet = magnet ?: "magnet:?xt=urn:btih:$hash"
+        // Some addons return the info-hash and tracker sources separately.
+        // Preserve those trackers in the magnet; a bare btih magnet can stall
+        // on devices/networks where DHT discovery is slow or unavailable.
+        val trackerUrls = stream.sources.orEmpty()
+            .mapNotNull { source ->
+                val tracker = source.trim().takeIf { it.startsWith("tracker:", ignoreCase = true) }
+                    ?.substringAfter(':')
+                    ?.takeIf { it.startsWith("udp://", ignoreCase = true) ||
+                        it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true) }
+                tracker
+            }
+            .distinct()
+        val baseMagnet = magnet ?: "magnet:?xt=urn:btih:$hash"
+        val existingTrackers = baseMagnet.substringAfter('?', "")
+            .split('&')
+            .filter { it.startsWith("tr=", ignoreCase = true) }
+            .mapNotNull { runCatching { decode(it.substringAfter('=')) }.getOrNull() }
+            .toSet()
+        val missingTrackers = trackerUrls.filterNot(existingTrackers::contains)
+        val safeMagnet = baseMagnet + missingTrackers.joinToString(separator = "") { tracker ->
+            "&tr=" + URLEncoder.encode(tracker, StandardCharsets.UTF_8.name())
+        }
         return TorrentCandidateResult.Ready(
             TorrentPlaybackCandidate(
                 infoHashHex = hash,
