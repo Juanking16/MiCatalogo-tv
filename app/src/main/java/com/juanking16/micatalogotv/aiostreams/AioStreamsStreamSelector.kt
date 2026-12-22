@@ -67,7 +67,9 @@ class AioStreamsStreamSelector {
         if (!stream.nzbUrl.isNullOrBlank() || type == "usenet") {
             return StreamPlaybackRoute.USENET_PENDING
         }
-        if (!stream.infoHash.isNullOrBlank() || type == "p2p") {
+        if (!stream.infoHash.isNullOrBlank() || type in setOf("p2p", "torrent") ||
+            stream.url?.startsWith("magnet:?", ignoreCase = true) == true
+        ) {
             return StreamPlaybackRoute.TORRENT_PENDING
         }
 
