@@ -10,7 +10,8 @@ class TorrentPlaybackCandidateTest {
         url: String? = null,
         infoHash: String? = null,
         fileIdx: Int? = 0,
-        type: String = "p2p"
+        type: String = "p2p",
+        sources: List<String>? = null
     ) = AioStreamsStream(
         name = "Test video",
         description = null,
@@ -18,7 +19,7 @@ class TorrentPlaybackCandidateTest {
         externalUrl = null,
         infoHash = infoHash,
         fileIdx = fileIdx,
-        sources = null,
+        sources = sources,
         seeders = 12,
         filename = "video.mp4",
         size = 1000L,
@@ -51,6 +52,23 @@ class TorrentPlaybackCandidateTest {
             "magnet:?xt=urn:btih:0123456789012345678901234567890123456789",
             candidate.magnetUri
         )
+    }
+
+    @Test
+    fun appendsTrackerSourcesWhenAddonReturnsOnlyInfoHash() {
+        val result = TorrentCandidateFactory.fromStream(
+            stream(
+                infoHash = "0123456789012345678901234567890123456789",
+                sources = listOf(
+                    "tracker:udp://tracker.example:1337/announce",
+                    "dht:"
+                )
+            )
+        )
+        assertTrue(result is TorrentCandidateResult.Ready)
+        val magnet = (result as TorrentCandidateResult.Ready).candidate.magnetUri
+        assertTrue(magnet.contains("tr=udp%3A%2F%2Ftracker.example%3A1337%2Fannounce"))
+        assertTrue(!magnet.contains("dht:"))
     }
 
     @Test
