@@ -13,9 +13,9 @@ Validar reproducción estable antes de construir catálogo, cuentas o sincroniza
 - Sin contenido, listas o enlaces de terceros incluidos en el repositorio.
 
 ## Estado
-Fase inicial: esqueleto Android TV y banco de pruebas de reproducción.
+Fase de integración: cliente AIOStreams Search API, almacenamiento cifrado por perfil, selector inicial de streams y pruebas unitarias del selector. La interfaz y la reproducción conectada siguen pendientes.
 
 ## Pruebas
 Registrar firmware, contenedor, códecs, resolución, protocolo, motor, decodificador, tiempo de inicio, FPS, cuadros perdidos, memoria y resultado.
 
-Abrir en Android Studio y sincronizar Gradle. La primera prueba acepta una URI multimedia mediante ACTION_VIEW. Utiliza archivos o streams propios/autorizados.
+Abrir en Android Studio y sincronizar Gradle. La rama `integration/aiostreams-search` contiene el trabajo de integración y un flujo de GitHub Actions para ejecutar pruebas unitarias y generar un APK debug. Utiliza archivos o streams propios/autorizados.
