@@ -271,7 +271,7 @@ class MainActivity : Activity() {
             val route = when (item.route) {
                 StreamPlaybackRoute.MEDIA3_DIRECT -> "DIRECTO · Media3"
                 StreamPlaybackRoute.EXTERNAL_HANDLER -> "EXTERNO · requiere adaptador"
-                StreamPlaybackRoute.TORRENT_PENDING -> "TORRENT · pendiente"
+                StreamPlaybackRoute.TORRENT_PENDING -> "TORRENT · motor local"
                 StreamPlaybackRoute.YOUTUBE_PENDING -> "YOUTUBE · pendiente"
                 StreamPlaybackRoute.USENET_PENDING -> "USENET · pendiente"
                 StreamPlaybackRoute.UNSUPPORTED -> "NO COMPATIBLE"
