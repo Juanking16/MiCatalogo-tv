@@ -237,7 +237,7 @@ class MainActivity : Activity() {
                     if (ranked.isEmpty()) {
                         showStatus("AIOStreams no encontró streams para $imdbId. Revisa los complementos y sus filtros.")
                     } else {
-                        showStreamChoices(query, imdbId, ranked)
+                        showStreamChoices(query, ranked)
                     }
                 }.onFailure { error ->
                     showStatus("No se pudo buscar: ${error.message ?: "error desconocido"}")
@@ -248,7 +248,6 @@ class MainActivity : Activity() {
 
     private fun showStreamChoices(
         title: String,
-        imdbId: String,
         ranked: List<RankedAioStream>
     ) {
         val labels = ranked.mapIndexed { index, item ->
