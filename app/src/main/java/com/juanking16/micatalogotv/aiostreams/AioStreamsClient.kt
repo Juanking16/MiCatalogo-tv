@@ -6,7 +6,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.Base64
+import android.util.Base64
 
 /**
  * Minimal client for GET /api/v1/search.
@@ -27,9 +27,8 @@ class AioStreamsClient(
         require(id.isNotBlank()) { "El identificador del contenido es obligatorio." }
 
         val baseUrl = connection.instanceUrl.trim().trimEnd('/')
-        require(baseUrl.startsWith("https://", ignoreCase = true) ||
-            baseUrl.startsWith("http://", ignoreCase = true)) {
-            "La URL de AIOStreams debe comenzar por http:// o https://."
+        require(baseUrl.startsWith("https://", ignoreCase = true)) {
+            "La instancia de AIOStreams debe usar HTTPS para proteger las credenciales."
         }
         require(connection.uuid.isNotBlank() && connection.password.isNotBlank()) {
             "Faltan las credenciales de AIOStreams."
@@ -46,7 +45,7 @@ class AioStreamsClient(
 
         val url = URL("$baseUrl/api/v1/search?$query")
         val credentialBytes = "${connection.uuid}:${connection.password}".toByteArray(Charsets.UTF_8)
-        val authorization = "Basic " + Base64.getEncoder().encodeToString(credentialBytes)
+        val authorization = "Basic " + Base64.encodeToString(credentialBytes, Base64.NO_WRAP)
 
         val http = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
