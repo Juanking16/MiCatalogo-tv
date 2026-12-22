@@ -25,7 +25,7 @@ Añadir una ruta de reproducción P2P local para torrents que el usuario tenga d
 
 - Una sola tarea torrent activa.
 - Un solo archivo de vídeo seleccionado por tarea.
-- Caché en almacenamiento interno con límite configurable; no almacenar torrents completos por defecto.
+- Descarga en caché interna; límite de 4 GB por archivo y reserva mínima de 512 MB de espacio libre antes de iniciar. No se descargan archivos adicionales del torrent.
 - Límites conservadores de conexiones/peers y velocidades; no usar consultas bloqueantes de estado desde el hilo principal.
 - Tiempo máximo de espera por pieza y errores explícitos si no hay pares o la pieza no llega.
 - Servidor HTTP ligado a loopback, sin exposición a la LAN.
