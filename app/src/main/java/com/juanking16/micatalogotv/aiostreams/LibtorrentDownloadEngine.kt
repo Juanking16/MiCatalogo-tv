@@ -183,10 +183,17 @@ class LibtorrentDownloadEngine(
             } else {
                 val firstPiece = ((fileOffset + offset) / pieceLength).toInt()
                 val lastPiece = ((fileOffset + offset + length - 1) / pieceLength).toInt()
+                val requestedPieces = firstPiece..lastPiece
+                requestedPieces.forEach { piece ->
+                    if (!handle.havePiece(piece)) {
+                        // Ask libtorrent to prioritize bytes currently requested by Media3.
+                        handle.setPieceDeadline(piece, 1_500)
+                    }
+                }
                 val deadline = System.currentTimeMillis() + timeoutMs
                 var ready = false
                 while (!closed.get() && System.currentTimeMillis() < deadline) {
-                    ready = (firstPiece..lastPiece).all { piece -> handle.havePiece(piece) }
+                    ready = requestedPieces.all { piece -> handle.havePiece(piece) }
                     if (ready) break
                     try {
                         Thread.sleep(100)
@@ -195,6 +202,7 @@ class LibtorrentDownloadEngine(
                         return@ReadinessGate false
                     }
                 }
+                if (ready) requestedPieces.forEach(handle::resetPieceDeadline)
                 ready
             }
         }
@@ -248,6 +256,7 @@ class LibtorrentDownloadEngine(
                 manager?.stop()
             } finally {
                 info?.close()
+                executor.shutdown()
             }
         }
     }
