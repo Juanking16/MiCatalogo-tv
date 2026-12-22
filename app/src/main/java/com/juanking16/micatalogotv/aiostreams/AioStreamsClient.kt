@@ -105,6 +105,8 @@ class AioStreamsClient(
     }
 
     private fun JSONObject.toAioStreamsStream() = AioStreamsStream(
+        name = stringOrNull("name"),
+        description = stringOrNull("description"),
         url = stringOrNull("url"),
         externalUrl = stringOrNull("externalUrl"),
         infoHash = stringOrNull("infoHash"),
@@ -122,6 +124,7 @@ class AioStreamsClient(
         duration = longOrNull("duration"),
         ytId = stringOrNull("ytId"),
         nzbUrl = stringOrNull("nzbUrl"),
+        message = stringOrNull("message"),
         proxied = optBoolean("proxied", false),
         notWebReady = booleanOrNull("notWebReady"),
         requestHeaders = optJSONObject("requestHeaders").toStringMap(),
